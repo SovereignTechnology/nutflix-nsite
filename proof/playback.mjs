@@ -211,19 +211,51 @@ async function proveCut (ctx) {
   return out
 }
 
+/**
+ * One run. The record exists before anything can fail, so a browser that will not open a page is a recorded
+ * failed run, never a lost one that takes the remaining runs with it; the context is always closed.
+ */
 async function once (browser, mode) {
-  const ctx = await browser.newContext()
+  const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
+  let ctx = null
+  try {
+    ctx = await browser.newContext()
+    await attempt(ctx, mode, r)
+  } catch (e) {
+    r.ok = false
+    r.problem = short(String(e?.message ?? e).split('\n')[0])
+  } finally {
+    await ctx?.close().catch(() => undefined)
+  }
+  if (mode === 'alphaoff') {
+    // The drill's verdict, part by part, so "lists, but does not play yet" is recorded as such.
+    r.listOk = r.listed !== null
+    r.playOk = r.ok && r.past8 !== null && (r.rtcBytesAt8s ?? 0) > 0
+    r.alphaFree = r.alphaOk === 0
+    r.ok = r.cutProven === true && r.listOk && r.playOk && r.alphaFree
+  }
+  return r
+}
+
+/** The run itself, filling `r`. It throws only for what stops a run before the page is under way. */
+async function attempt (ctx, mode, r) {
   await ctx.addInitScript(watchRtc, { cut, ip: ALPHA_IP })
   // A request to alpha's address itself (no name for the resolver rules to catch): held, then failed.
   if (cut) await ctx.route((u) => u.hostname === ALPHA_IP, async (route) => { await new Promise((f) => setTimeout(f, 30_000)); await route.abort('timedout').catch(() => undefined) })
-  // A proof that could not run (a page that would not open) is a failed proof, not a lost run.
-  const proof = mode === 'alphaoff'
-    ? await proveCut(ctx).catch((e) => ({ answered: [], rtc: { ok: false, error: short(e) } }))
-    : null
+  if (mode === 'alphaoff') {
+    // Recorded before any other page opens. A proof that could not run is a failed proof, not a lost run.
+    const proof = await proveCut(ctx).catch((e) => ({ answered: [], rtc: { ok: false, error: short(e) } }))
+    r.rtcCut = proof.rtc
+    r.cutProven = proof.answered.length === 0 && proof.rtc?.ok === true
+    if (!r.cutProven) {
+      throw new Error(proof.answered.length > 0
+        ? `alpha answered: ${proof.answered.join(' ')}`
+        : proof.rtc?.error ? `the cut could not be proven: ${proof.rtc.error}` : 'the WebRTC cut does not hold')
+    }
+  }
   const page = await ctx.newPage()
   const t0 = Date.now()
   const ms = () => Date.now() - t0
-  const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
   page.on('pageerror', (e) => { if (r.errors.length < 3) r.errors.push(short(e)) })
   page.on('console', (m) => { if (/Content[- ]Security[- ]Policy|Refused to/i.test(m.text()) && r.csp.length < 3) r.csp.push(short(m.text())) })
   page.on('websocket', (ws) => {
@@ -243,15 +275,6 @@ async function once (browser, mode) {
   })
   ctx.on('response', (s) => { if (isAlpha(s.url())) r.alphaOk++ })
   try {
-    if (proof !== null) {
-      r.rtcCut = proof.rtc
-      r.cutProven = proof.answered.length === 0 && proof.rtc?.ok === true
-      if (!r.cutProven) {
-        throw new Error(proof.answered.length > 0
-          ? `alpha answered: ${proof.answered.join(' ')}`
-          : proof.rtc?.error ? `the cut could not be proven: ${proof.rtc.error}` : 'the WebRTC cut does not hold')
-      }
-    }
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 60_000 })
     r.dom = ms()
     await page.waitForFunction(() => document.querySelector('#root')?.children.length > 0, null, { timeout: 60_000 })
@@ -287,15 +310,6 @@ async function once (browser, mode) {
   r.pairs = await rtcPairs(page)
   const c = await page.evaluate(() => { const x = window.__rtc; return x ? { count: x.count, created: x.created, gathered: x.gathered, connected: x.connected, channel: x.channel, cut: x.cut } : null }).catch(() => null)
   if (c) r.rtc = { count: c.count, created: c.created && c.created - t0, gathered: c.gathered && c.gathered - t0, connected: c.connected && c.connected - t0, channel: c.channel && c.channel - t0, ...(cut ? { cut: c.cut } : {}) }
-  if (mode === 'alphaoff') {
-    // The drill's verdict, part by part, so "lists, but does not play yet" is recorded as such.
-    r.listOk = r.listed !== null
-    r.playOk = r.ok && r.past8 !== null && (r.rtcBytesAt8s ?? 0) > 0
-    r.alphaFree = r.alphaOk === 0
-    r.ok = r.cutProven === true && r.listOk && r.playOk && r.alphaFree
-  }
-  await ctx.close().catch(() => undefined)
-  return r
 }
 
 const ARGS = ['--autoplay-policy=no-user-gesture-required']
