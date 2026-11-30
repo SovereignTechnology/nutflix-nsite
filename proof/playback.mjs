@@ -60,6 +60,8 @@ for (const k of ['--cold', '--settled', '--nortc', '--alphaoff']) {
 const cut = opt('--alphaoff', 0) > 0
 if (cut && (opt('--cold', 3) + opt('--settled', 2) + opt('--nortc', 2)) > 0) { console.error('--alphaoff runs alone: pass --cold 0 --settled 0 --nortc 0'); process.exit(2) }
 if (!base || !/^https:\/\/[a-z0-9.-]+\/?$/.test(base)) { console.error('usage: node playback.mjs <https base> [--cold N] [--settled N] [--nortc N] [--alphaoff N] [--no-names]'); process.exit(2) }
+const ARGS = ['--autoplay-policy=no-user-gesture-required']
+if (cut) ARGS.push(`--host-resolver-rules=MAP *.nutflix.xyz ${noNames ? '~NOTFOUND' : '192.0.2.1'}`)
 const short = (s, n = 160) => String(s).replace(/[^\x20-\x7e]/g, '?').slice(0, n)
 
 /**
@@ -183,8 +185,12 @@ async function networkListing (page, r, ms) {
 async function proveCut (ctx) {
   const out = { answered: [], rtc: null }
   const probe = await ctx.newPage()
+  // An answer is its status and headers, whatever becomes of the rest: a page whose body or other
+  // resources stall makes goto() time out, and alpha has answered all the same.
+  const answered = (u) => { const k = short(u, 80); if (!out.answered.includes(k)) out.answered.push(k) }
+  probe.on('response', (s) => { if (isAlpha(s.url())) answered(s.url()) })
   for (const u of ['https://web.nutflix.xyz/', `https://${ALPHA_IP}/`]) {
-    try { await probe.goto(u, { timeout: 10_000 }); out.answered.push(u) } catch {}
+    try { await probe.goto(u, { waitUntil: 'commit', timeout: 10_000 }); answered(u) } catch {}
   }
   await probe.close().catch(() => undefined)
   const page = await ctx.newPage()
@@ -212,15 +218,25 @@ async function proveCut (ctx) {
   return out
 }
 
+/** The two browsers, launched when a run first needs one, and again after a crash or a failed launch. */
+const browsers = new Map()
+async function browserFor (kind) {
+  if (!browsers.get(kind)?.isConnected()) {
+    browsers.delete(kind)
+    browsers.set(kind, await chromium.launch({ args: kind === 'nortc' ? [...ARGS, '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : ARGS }))
+  }
+  return browsers.get(kind)
+}
+
 /**
- * One run. The record exists before anything can fail, so a browser that will not open a page is a recorded
- * failed run, never a lost one that takes the remaining runs with it; the context is always closed.
+ * One run. The record exists before anything can fail, so a browser that will not start or open a page is a
+ * recorded failed run, never a lost one that takes the remaining runs with it; the context is always closed.
  */
-async function once (browser, mode) {
+async function once (mode) {
   const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
   let ctx = null
   try {
-    ctx = await browser.newContext()
+    ctx = await (await browserFor(mode === 'nortc' ? 'nortc' : 'plain')).newContext()
     await attempt(ctx, mode, r)
   } catch (e) {
     r.ok = false
@@ -313,17 +329,13 @@ async function attempt (ctx, mode, r) {
   if (c) r.rtc = { count: c.count, created: c.created && c.created - t0, gathered: c.gathered && c.gathered - t0, connected: c.connected && c.connected - t0, channel: c.channel && c.channel - t0, ...(cut ? { cut: c.cut } : {}) }
 }
 
-const ARGS = ['--autoplay-policy=no-user-gesture-required']
-if (cut) ARGS.push(`--host-resolver-rules=MAP *.nutflix.xyz ${noNames ? '~NOTFOUND' : '192.0.2.1'}`)
-const browser = await chromium.launch({ args: ARGS })
-const noRtc = await chromium.launch({ args: [...ARGS, '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] })
 let bad = 0
 try {
   const plan = [...Array(opt('--cold', 3)).fill('cold'), ...Array(opt('--settled', 2)).fill('settled'), ...Array(opt('--nortc', 2)).fill('nortc'), ...Array(opt('--alphaoff', 0)).fill('alphaoff')]
   // No runs is never a pass: a gate that checked nothing must fail.
   if (plan.length === 0) { console.error('nothing to run: every mode count is 0'); process.exitCode = 2 }
   for (const mode of plan) {
-    const r = await once(mode === 'nortc' ? noRtc : browser, mode)
+    const r = await once(mode)
     if (!r.ok) bad++
     const clickToPlay = r.playing !== null ? r.playing - r.click : null
     const beaconWait = r.seeder !== null && r.click !== null ? Math.max(0, r.seeder - r.click) : null
@@ -332,7 +344,6 @@ try {
     console.log('RUN ' + JSON.stringify({ base, ...r, clickToPlay, beaconWait, afterBeacon, rtcConnectedVsFirstFrame }))
   }
 } finally {
-  await browser.close()
-  await noRtc.close()
+  for (const b of browsers.values()) await b.close().catch(() => undefined)
 }
 process.exit(process.exitCode ?? (bad === 0 ? 0 : 1))
