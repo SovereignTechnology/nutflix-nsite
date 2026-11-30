@@ -26,6 +26,10 @@ cd "$W/pw" && npm init -y >/dev/null 2>&1 && npm install --no-audit --no-fund --
   && npx --no-install playwright install --with-deps chromium >/dev/null 2>&1 || { echo "!! playwright install"; exit 1; }
 cp "$HERE/playback.mjs" "$W/pw/"
 
+if [ "$ALPHA_OFF" = 1 ]; then
+  # The gate must check something: zero runs would pass with nothing tested.
+  [[ ${PLAYBACK_ALPHAOFF:-2} =~ ^[1-9][0-9]*$ ]] || { echo "PLAYBACK_ALPHAOFF must be a positive whole number, got '${PLAYBACK_ALPHAOFF-}'" >&2; exit 2; }
+fi
 fail=0
 for u in "$@"; do
   if [ "$ALPHA_OFF" = 1 ]; then

@@ -21,7 +21,10 @@
 // One `RUN {json}` line per run, all times in ms from navigation:
 //   dom, rendered   the page parsed; the app drew into #root
 //   listed          alphaoff: when the Network feed showed `listCards` videos (null: fewer than 2 in 30 s);
-//                   listMs: from opening the feed (after the cut's probe) to that
+//                   `listStage` says where the listing stopped. The cut is proven BEFORE navigation, so
+//                   the probe's time is in none of these
+//   cutProven       alphaoff: alpha's page and address did not answer, and `rtcCut` (the WebRTC filter,
+//                   tried on a known alpha server, candidate and SDP line, with controls that must survive)
 //   button          the video's page is up (its Play button)
 //   click           Play pressed
 //   seeder          the first beacon frame for the video, from any seeder; `seeders` = their keys (12 hex)
@@ -50,6 +53,9 @@ const argv = process.argv.slice(2)
 const base = argv[0]
 const opt = (k, d) => { const i = argv.indexOf(k); return i > 0 ? Number(argv[i + 1]) : d }
 const noNames = argv.includes('--no-names')
+for (const k of ['--cold', '--settled', '--nortc', '--alphaoff']) {
+  if (argv.includes(k) && !(Number.isInteger(opt(k, NaN)) && opt(k, NaN) >= 0)) { console.error(`${k} wants a whole number, 0 or more`); process.exit(2) }
+}
 const cut = opt('--alphaoff', 0) > 0
 if (cut && (opt('--cold', 3) + opt('--settled', 2) + opt('--nortc', 2)) > 0) { console.error('--alphaoff runs alone: pass --cold 0 --settled 0 --nortc 0'); process.exit(2) }
 if (!base || !/^https:\/\/[a-z0-9.-]+\/?$/.test(base)) { console.error('usage: node playback.mjs <https base> [--cold N] [--settled N] [--nortc N] [--alphaoff N] [--no-names]'); process.exit(2) }
@@ -139,19 +145,70 @@ function beaconSeeder (s) {
   } catch { return null }
 }
 
-/** alphaoff: open the Network feed and wait (30 s) for at least two video cards. */
+/**
+ * alphaoff: open the Network feed and wait (30 s) for at least two video cards IN ITS PANEL. A missing
+ * Network tab, or one that does not become selected, fails the listing at a named stage (`listStage`).
+ */
 async function networkListing (page, r, ms) {
-  r.listStart = ms()
-  const tab = page.locator('[role="tab"]', { hasText: 'Network' })
-  if (await tab.count() > 0) await tab.first().click({ timeout: 5_000 }).catch(() => undefined)
-  const cards = page.locator('.nf-card:not(.nf-card--skeleton)')
+  const tab = page.locator('[role="tablist"] [role="tab"]', { hasText: 'Network' }).first()
+  try { await tab.waitFor({ timeout: 15_000 }) } catch { r.listStage = 'no Network tab'; return }
+  if (await tab.getAttribute('aria-selected') !== 'true') {
+    try { await tab.click({ timeout: 5_000 }) } catch { r.listStage = 'Network tab click failed'; return }
+  }
+  try {
+    await page.waitForFunction((el) => el?.getAttribute('aria-selected') === 'true', await tab.elementHandle(), { timeout: 5_000 })
+  } catch { r.listStage = 'Network tab not selected'; return }
+  const id = await tab.getAttribute('id')
+  if (!id) { r.listStage = 'Network tab has no id'; return }
+  const panel = page.locator(`[role="tabpanel"][aria-labelledby="${id}"]`)
+  const cards = panel.locator('.nf-card:not(.nf-card--skeleton)')
   const until = Date.now() + 30_000
   while (Date.now() < until && await cards.count() < 2) await page.waitForTimeout(200)
   r.listCards = await cards.count()
-  const start = r.listStart
-  r.listTitles = (await page.locator('.nf-card:not(.nf-card--skeleton) .nf-card__title').allInnerTexts().catch(() => [])).slice(0, 4).map((t) => short(t, 60))
-  if (r.listCards >= 2) { r.listed = ms(); r.listMs = r.listed - start }
-  else r.listShown = short(await page.locator('#root').innerText({ timeout: 1000 }).catch(() => ''), 240)
+  r.listTitles = (await panel.locator('.nf-card:not(.nf-card--skeleton) .nf-card__title').allInnerTexts().catch(() => [])).slice(0, 4).map((t) => short(t, 60))
+  if (r.listCards >= 2) { r.listed = ms(); r.listStage = 'listed' }
+  else {
+    r.listStage = 'fewer than 2 videos in the Network panel'
+    r.listShown = short(await panel.innerText({ timeout: 1000 }).catch(() => ''), 240)
+  }
+}
+
+/**
+ * alphaoff: the cut is proven, not assumed, before the site is opened. alpha must not answer by name or by
+ * address, in a tab of its own (the site's CSP cannot fake a pass), and the WebRTC filter must remove
+ * alpha's STUN servers, an added candidate and an SDP candidate line, and leave the controls
+ * (198.51.100.1, TEST-NET-2) alone.
+ */
+async function proveCut (ctx) {
+  const out = { answered: [], rtc: null }
+  const probe = await ctx.newPage()
+  for (const u of ['https://web.nutflix.xyz/', `https://${ALPHA_IP}/`]) {
+    try { await probe.goto(u, { timeout: 10_000 }); out.answered.push(u) } catch {}
+  }
+  await probe.close().catch(() => undefined)
+  const page = await ctx.newPage()
+  await page.route('https://cut-probe.invalid/', (r) => r.fulfill({ contentType: 'text/html', body: '<p>probe</p>' }))
+  await page.goto('https://cut-probe.invalid/')
+  out.rtc = await page.evaluate(async ({ ip }) => {
+    const ok = '198.51.100.1'
+    const cand = (a) => ({ candidate: `candidate:1 1 udp 2122260223 ${a} 7845 typ host`, sdpMid: '0', sdpMLineIndex: 0 })
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: [`stun:${ip}:3478`, 'stun:web.nutflix.xyz:3478', `stun:${ok}:3478`] }] })
+    const left = (pc.getConfiguration().iceServers ?? []).flatMap((x) => x.urls)
+    // No remote description yet: a candidate that reaches the browser is refused, one the filter drops is not.
+    const added = await pc.addIceCandidate(cand(ip)).then(() => 'dropped', () => 'reached')
+    const control = await pc.addIceCandidate(cand(ok)).then(() => 'dropped', () => 'reached')
+    const from = new RTCPeerConnection()
+    from.createDataChannel('x')
+    const offer = await from.createOffer()
+    const line = (a) => `a=candidate:1 1 udp 2122260223 ${a} 7845 typ host\r\n`
+    await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp + line(ip) + line(ok) })
+    const sdp = pc.remoteDescription?.sdp ?? ''
+    pc.close(); from.close()
+    const r = { servers: left, added, control, sdpAlpha: sdp.includes(ip), sdpControl: sdp.includes(ok) }
+    return { ...r, ok: left.length === 1 && left[0] === `stun:${ok}:3478` && added === 'dropped' && control === 'reached' && !r.sdpAlpha && r.sdpControl }
+  }, { ip: ALPHA_IP }).catch((e) => ({ ok: false, error: String(e).slice(0, 160) }))
+  await page.close().catch(() => undefined)
+  return out
 }
 
 async function once (browser, mode) {
@@ -159,10 +216,11 @@ async function once (browser, mode) {
   await ctx.addInitScript(watchRtc, { cut, ip: ALPHA_IP })
   // A request to alpha's address itself (no name for the resolver rules to catch): held, then failed.
   if (cut) await ctx.route((u) => u.hostname === ALPHA_IP, async (route) => { await new Promise((f) => setTimeout(f, 30_000)); await route.abort('timedout').catch(() => undefined) })
+  const proof = mode === 'alphaoff' ? await proveCut(ctx) : null
   const page = await ctx.newPage()
   const t0 = Date.now()
   const ms = () => Date.now() - t0
-  const r = { mode, noNames, cutProven: null, ok: false, dom: null, rendered: null, listed: null, listMs: null, listCards: null, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
+  const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
   page.on('pageerror', (e) => { if (r.errors.length < 3) r.errors.push(short(e)) })
   page.on('console', (m) => { if (/Content[- ]Security[- ]Policy|Refused to/i.test(m.text()) && r.csp.length < 3) r.csp.push(short(m.text())) })
   page.on('websocket', (ws) => {
@@ -182,22 +240,16 @@ async function once (browser, mode) {
   })
   ctx.on('response', (s) => { if (isAlpha(s.url())) r.alphaOk++ })
   try {
+    if (proof !== null) {
+      r.rtcCut = proof.rtc
+      r.cutProven = proof.answered.length === 0 && proof.rtc?.ok === true
+      if (!r.cutProven) throw new Error(proof.answered.length > 0 ? `alpha answered: ${proof.answered.join(' ')}` : 'the WebRTC cut does not hold')
+    }
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 60_000 })
     r.dom = ms()
     await page.waitForFunction(() => document.querySelector('#root')?.children.length > 0, null, { timeout: 60_000 })
     r.rendered = ms()
-    if (mode === 'alphaoff') {
-      // The cut is proven, not assumed: alpha, by name and by address, must not answer in this browser
-      // (a tab of its own, so the site's CSP cannot fake a pass).
-      const probe = await ctx.newPage()
-      r.cutProven = true
-      for (const u of ['https://web.nutflix.xyz/', `https://${ALPHA_IP}/`]) {
-        try { await probe.goto(u, { timeout: 10_000 }); r.cutProven = false } catch {}
-      }
-      await probe.close().catch(() => undefined)
-      if (!r.cutProven) throw new Error('alpha answered: the cut does not hold')
-      await networkListing(page, r, ms)
-    }
+    if (mode === 'alphaoff') await networkListing(page, r, ms)
     await page.evaluate((h) => { location.hash = h }, `#/watch/${VIDEO}`)
     const play = page.locator('.nf-nfxwatch__start button')
     await play.waitFor({ timeout: 90_000 })
@@ -246,6 +298,8 @@ const noRtc = await chromium.launch({ args: [...ARGS, '--force-webrtc-ip-handlin
 let bad = 0
 try {
   const plan = [...Array(opt('--cold', 3)).fill('cold'), ...Array(opt('--settled', 2)).fill('settled'), ...Array(opt('--nortc', 2)).fill('nortc'), ...Array(opt('--alphaoff', 0)).fill('alphaoff')]
+  // No runs is never a pass: a gate that checked nothing must fail.
+  if (plan.length === 0) { console.error('nothing to run: every mode count is 0'); process.exitCode = 2 }
   for (const mode of plan) {
     const r = await once(mode === 'nortc' ? noRtc : browser, mode)
     if (!r.ok) bad++
@@ -259,4 +313,4 @@ try {
   await browser.close()
   await noRtc.close()
 }
-process.exit(bad === 0 ? 0 : 1)
+process.exit(process.exitCode ?? (bad === 0 ? 0 : 1))
