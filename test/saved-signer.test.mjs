@@ -28,8 +28,9 @@ else if (a.join(' ') === 'sign nutflix-nsite --lines') { let n = 0; each((l) => 
 else process.exit(3);
 `);
 
-test('one key lookup, then every event over one process, in order', async () => {
+test('one key lookup, then every event over one process, in order', async (t) => {
   const s = connectSaved('nutflix-nsite', { program: good, timeoutMs: 10_000 });
+  t.after(() => s.close()); // also when an assertion below fails: the child would keep the run alive
   assert.equal(await s.getPublicKey(), PK);
   const one = await s.signEvent({ kind: 24242, content: 'a\nb' });
   const [two, three] = await Promise.all([s.signEvent({ kind: 15128 }), s.signEvent({ kind: 10063 })]);
@@ -41,22 +42,23 @@ test('one key lookup, then every event over one process, in order', async () => 
   await s.close();
 });
 
-test('its last error line is the reason, cleaned', async () => {
+test('its last error line is the reason, cleaned', async (t) => {
   const bad = program("process.stderr.write('noise\\n\\u001b[31mnostr-signer: no usable login\\n'); process.exit(1);");
   const s = connectSaved('x', { program: bad, timeoutMs: 10_000 });
+  t.after(() => s.close());
   await assert.rejects(s.getPublicKey(), (e) => /no usable login/.test(e.message) && !e.message.includes('\u001b'));
   await assert.rejects(s.signEvent({ kind: 1 }), /saved signer failed/);
   await assert.rejects(s.signEvent({ kind: 1 }), /saved signer failed/);
   await s.close();
 });
 
-test('a missing program, a wrong answer and a silent one are refused', async () => {
+test('a missing program, a wrong answer and a silent one are refused', async (t) => {
   await assert.rejects(connectSaved('x', { program: '/nonexistent/nostr-signer', timeoutMs: 5000 }).getPublicKey(), /cannot run/);
   await assert.rejects(connectSaved('x', { program: program("console.log('{}')"), timeoutMs: 10_000 }).getPublicKey(), /no public key/);
   await assert.rejects(connectSaved('x', { program: program("console.log('hi')"), timeoutMs: 10_000 }).getPublicKey(), /not JSON/);
   const mute = connectSaved('x', { program: program('each(() => undefined);'), timeoutMs: 600 });
+  t.after(() => mute.close());
   await assert.rejects(mute.signEvent({ kind: 1 }), /no answer/);
-  await mute.close();
 });
 
 test('--signer takes a plain name', async () => {
