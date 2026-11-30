@@ -8,7 +8,7 @@
 #   passes of `playback.mjs --alphaoff`, alpha's names resolving to an unroutable address (connections hang, as in
 #   the 2026-11-26 outage), then not resolving at all (--no-names). alpha is cut in the browser, which proves the
 #   cut at the start of each run (the guest has no CAP_NET_ADMIN for a firewall: playback.mjs "How alpha is cut").
-#   Each RUN line records the listing, the playback and whether any request to alpha got an answer (it must not).
+#   Each RUN line records the listing, the playback and whether any HTTP request to alpha got an answer (it must not).
 # Refuses to run anywhere but the CI VM: it installs packages as root.
 set -uo pipefail
 [ "${GITLAB_CI:-}" = true ] && [ "$(id -u)" = 0 ] || { echo "playback-vm.sh runs only inside the kata-run job" >&2; exit 2; }

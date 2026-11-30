@@ -17,7 +17,8 @@
 // the page reaches alpha. Its names (*.nutflix.xyz, all 185.147.157.180; the apex is not alpha) are
 // mapped by --host-resolver-rules to 192.0.2.1 (TEST-NET-1) or to NOTFOUND. A request to its address
 // itself is held 30 s and then fails. Every peer connection loses alpha's STUN servers and every ICE
-// candidate at alpha's address, offered or added (`rtc.cut` counts them).
+// candidate that carries alpha's IPv4 address as text, offered or added (`rtc.cut` counts them); a candidate
+// given as a name is not filtered.
 // One `RUN {json}` line per run, all times in ms from navigation:
 //   dom, rendered   the page parsed; the app drew into #root
 //   listed          alphaoff: when the Network feed showed `listCards` videos (null: fewer than 2 in 30 s);
@@ -63,7 +64,7 @@ const short = (s, n = 160) => String(s).replace(/[^\x20-\x7e]/g, '?').slice(0, n
 
 /**
  * Installed before any page script: every peer connection's first milestones, as absolute times. With
- * `cut` (alphaoff), alpha's STUN servers and every ICE candidate at its address never reach the browser.
+ * `cut` (alphaoff), alpha's STUN servers and every ICE candidate carrying its IPv4 address as text never reach the browser.
  */
 function watchRtc ({ cut, ip }) {
   const rtc = { count: 0, created: null, gathered: null, connected: null, channel: null, pcs: [], cut: { servers: 0, candidates: 0 } }
