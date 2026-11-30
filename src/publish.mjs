@@ -7,8 +7,9 @@
 //   1. Offline: PIN, the lists, publisher.npub; the site tar against PIN (tar sha256, every file,
 //      pear's tree hash). --dry-run stops here: it prints the plan and example templates, and
 //      touches neither the network nor the signer.
-//   2. The bunker:// URI, read with echo off (never argv: shell history and `ps` keep argv). The
-//      bunker must sign for publisher.npub, or nothing is asked of it.
+//   2. The signer: a saved connection (`--signer <alias>`, src/saved-signer.mjs), or a bunker:// URI
+//      read with echo off (never argv: shell history and `ps` keep argv). Either must sign for
+//      publisher.npub, or nothing is asked of it.
 //   3. A summary; typing `publish` goes on (not a reflexive `y`). Nothing is signed before this.
 //   4. One kind 24242 upload token per blob, each checked: exactly its template, the publisher's
 //      key, a valid signature. Tokens are never written to disk (record.json keeps their ids).
@@ -38,6 +39,7 @@ import {
   uploadAuthTemplate,
 } from './events.mjs';
 import { loadSiteFile } from './site.mjs';
+import { connectSaved, isAlias } from './saved-signer.mjs';
 import { badArgument, clean, errLines, guardConsole, stamp, unixNow } from './util.mjs';
 
 export const CONFIRM_WORD = 'publish';
@@ -213,16 +215,21 @@ function askLine(prompt) {
   });
 }
 
-const USAGE = 'usage: publish.sh --site-tar <nutflix-web-site-*.ustar.tar> [--dry-run]';
+const USAGE = 'usage: publish.sh --site-tar <nutflix-web-site-*.ustar.tar> [--signer <alias>] [--dry-run]';
 
 export async function run(argv, root = resolve(fileURLToPath(import.meta.url), '../..')) {
   guardConsole();
   let tar;
   let dryRun = false;
+  let alias;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--site-tar') {
       tar = argv[++i];
       if (tar === undefined) refuse(USAGE);
+    } else if (argv[i] === '--signer') {
+      alias = argv[++i];
+      if (alias === undefined) refuse(USAGE);
+      if (!isAlias(alias)) refuse(badArgument(alias, USAGE));
     } else if (argv[i] === '--dry-run') dryRun = true;
     else refuse(badArgument(argv[i], USAGE));
   }
@@ -249,9 +256,9 @@ export async function run(argv, root = resolve(fileURLToPath(import.meta.url), '
     cfg,
     files,
     dryRun,
-    askBunkerUri: () => askHidden('bunker:// URI for the publisher key (not shown): '),
+    askBunkerUri: () => (alias !== undefined ? undefined : askHidden('bunker:// URI for the publisher key (not shown): ')),
     connect: (uri) =>
-      connectBunker(uri, {
+      alias !== undefined ? connectSaved(alias) : connectBunker(uri, {
         onauth: (url) => log(`the bunker asks you to approve this client at: ${clean(url, 300)}`),
       }),
     confirm: async (text) => {
