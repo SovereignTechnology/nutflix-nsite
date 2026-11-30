@@ -21,8 +21,9 @@
 // given as a name is not filtered.
 // One `RUN {json}` line per run, all times in ms from navigation:
 //   dom, rendered   the page parsed; the app drew into #root
-//   listed          alphaoff: when the Network feed showed `listCards` videos (null: fewer than 2 in 30 s);
-//                   `listStage` says where the listing stopped. The cut is proven BEFORE navigation, so
+//   listed          alphaoff: when the Network feed showed a card for each intended video (null: not within
+//                   30 s); `listMissing` names the ones without, `listCards` counts all cards, `manifests` has
+//                   the titles the relays' listing events gave, `listStage` says where it stopped. The cut is proven BEFORE navigation, so
 //                   the probe's time is in none of these
 //   cutProven       alphaoff: alpha's page and address did not answer, and `rtcCut` (the WebRTC filter,
 //                   tried on a known alpha server, candidate and SDP line, with controls that must survive)
@@ -39,6 +40,8 @@
 import { chromium } from 'playwright'
 
 const VIDEO = '38504:fcbe23d9ff9a65b43163612decd68137a498e69663741b4689e5022bfced03c0:nfx:testnet:1:big-buck-bunny'
+/** The videos the Network feed must list: every one published on the test network (2026-11-30). */
+const WANTED = [VIDEO, `${VIDEO}-4k60`]
 const ORIGIN = 'https://web.nutflix.xyz/o'
 const BEACON_KIND = '"kind":20464'
 /** alpha: its address, and every name it serves (the subdomains; the apex is elsewhere). */
@@ -85,10 +88,12 @@ function watchRtc ({ cut, ip }) {
   }
   const sdp = (d) => {
     if (!cut || !d?.sdp) return d
-    const lines = d.sdp.split('\r\n').filter((l) => { const a = l.startsWith('a=candidate:') && l.includes(` ${ip} `); if (a) rtc.cut.candidates++; return !a })
+    // A browser reads a line that ends in LF alone as well.
+    const lines = d.sdp.split(/\r?\n/).filter((l) => { const a = l.startsWith('a=candidate:') && l.includes(` ${ip} `); if (a) rtc.cut.candidates++; return !a })
     return { type: d.type, sdp: lines.join('\r\n') }
   }
   const opened = (d) => d.addEventListener('open', () => { rtc.channel ??= Date.now() })
+  // `webkitRTCPeerConnection` is the same class under its old name: below, both are the filtered one.
   window.RTCPeerConnection = class extends P {
     constructor (cfg, ...rest) {
       super(servers(cfg), ...rest)
@@ -108,6 +113,7 @@ function watchRtc ({ cut, ip }) {
       return super.addIceCandidate(c, ...rest)
     }
   }
+  if ('webkitRTCPeerConnection' in window) window.webkitRTCPeerConnection = window.RTCPeerConnection
 }
 
 /** Bytes received over every peer connection so far. */
@@ -137,6 +143,18 @@ const rtcPairs = (page) => page.evaluate(async () => {
   return out
 }).catch(() => [])
 
+/** The listing (kind 38504) a relay frame carries, as its address and title; null for any other frame. */
+function listingOf (s) {
+  if (!/"kind":\s*38504/.test(s)) return null
+  try {
+    const [type, , ev] = JSON.parse(s)
+    if (type !== 'EVENT' || ev.kind !== 38504) return null
+    const tag = (n) => ev.tags.find((t) => t[0] === n)?.[1]
+    const title = tag('title')
+    return typeof title === 'string' ? { address: `38504:${ev.pubkey}:${tag('d')}`, title } : null
+  } catch { return null }
+}
+
 /** A websocket frame's beacon for VIDEO, as its seeder's key, or null. */
 function beaconSeeder (s) {
   if (!s.includes(BEACON_KIND) || !s.includes(VIDEO)) return null
@@ -149,8 +167,10 @@ function beaconSeeder (s) {
 }
 
 /**
- * alphaoff: open the Network feed and wait (30 s) for at least two video cards IN ITS PANEL. A missing
- * Network tab, or one that does not become selected, fails the listing at a named stage (`listStage`).
+ * alphaoff: open the Network feed and wait (30 s) for a card of EACH intended video IN ITS PANEL. A card
+ * names no address, so it is matched by title: the title in the listing event (kind 38504) that a relay sent
+ * the page for that address. A missing Network tab, or one that does not become selected, fails the listing
+ * at a named stage (`listStage`).
  */
 async function networkListing (page, r, ms) {
   const tab = page.locator('[role="tablist"] [role="tab"]', { hasText: 'Network' }).first()
@@ -165,13 +185,19 @@ async function networkListing (page, r, ms) {
   if (!id) { r.listStage = 'Network tab has no id'; return }
   const panel = page.locator(`[role="tabpanel"][aria-labelledby="${id}"]`)
   const cards = panel.locator('.nf-card:not(.nf-card--skeleton)')
+  const plain = (t) => t.replace(/\s+/g, ' ').trim()
+  const titles = async () => (await cards.locator('.nf-card__title').allTextContents().catch(() => [])).map(plain)
+  // The intended videos with no card of their title: a title counts once, however many cards show it.
+  const missing = (shown) => WANTED.filter((a) => { const t = r.manifests[a]; return t === undefined || !shown.includes(plain(t)) })
   const until = Date.now() + 30_000
-  while (Date.now() < until && await cards.count() < 2) await page.waitForTimeout(200)
+  let shown = await titles()
+  while (Date.now() < until && missing(shown).length > 0) { await page.waitForTimeout(200); shown = await titles() }
   r.listCards = await cards.count()
-  r.listTitles = (await panel.locator('.nf-card:not(.nf-card--skeleton) .nf-card__title').allInnerTexts().catch(() => [])).slice(0, 4).map((t) => short(t, 60))
-  if (r.listCards >= 2) { r.listed = ms(); r.listStage = 'listed' }
+  r.listTitles = shown.slice(0, 4).map((t) => short(t, 60))
+  r.listMissing = missing(shown)
+  if (r.listMissing.length === 0) { r.listed = ms(); r.listStage = 'listed' }
   else {
-    r.listStage = 'fewer than 2 videos in the Network panel'
+    r.listStage = 'an intended video is not in the Network panel'
     r.listShown = short(await panel.innerText({ timeout: 1000 }).catch(() => ''), 240)
   }
 }
@@ -207,12 +233,21 @@ async function proveCut (ctx) {
     const from = new RTCPeerConnection()
     from.createDataChannel('x')
     const offer = await from.createOffer()
-    const line = (a) => `a=candidate:1 1 udp 2122260223 ${a} 7845 typ host\r\n`
-    await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp + line(ip) + line(ok) })
-    const sdp = pc.remoteDescription?.sdp ?? ''
+    const line = (a, eol) => `a=candidate:1 1 udp 2122260223 ${a} 7845 typ host${eol}`
+    // The candidate lines in an SDP that ends its lines with CRLF, and in one that uses LF alone.
+    const offered = async (eol) => {
+      const to = new RTCPeerConnection()
+      await to.setRemoteDescription({ type: 'offer', sdp: offer.sdp.replaceAll('\r\n', eol) + line(ip, eol) + line(ok, eol) })
+      const sdp = to.remoteDescription?.sdp ?? ''
+      to.close()
+      return { alpha: sdp.includes(ip), control: sdp.includes(ok) }
+    }
+    const crlf = await offered('\r\n')
+    const lf = await offered('\n')
+    const alias = !('webkitRTCPeerConnection' in window) || window.webkitRTCPeerConnection === window.RTCPeerConnection
     pc.close(); from.close()
-    const r = { servers: left, added, control, sdpAlpha: sdp.includes(ip), sdpControl: sdp.includes(ok) }
-    return { ...r, ok: left.length === 1 && left[0] === `stun:${ok}:3478` && added === 'dropped' && control === 'reached' && !r.sdpAlpha && r.sdpControl }
+    const r = { servers: left, added, control, sdpAlpha: crlf.alpha, sdpControl: crlf.control, sdpLfAlpha: lf.alpha, sdpLfControl: lf.control, alias }
+    return { ...r, ok: left.length === 1 && left[0] === `stun:${ok}:3478` && added === 'dropped' && control === 'reached' && !crlf.alpha && crlf.control && !lf.alpha && lf.control && alias }
   }, { ip: ALPHA_IP }).catch((e) => ({ ok: false, error: String(e).slice(0, 160) }))
   await page.close().catch(() => undefined)
   return out
@@ -233,7 +268,7 @@ async function browserFor (kind) {
  * recorded failed run, never a lost one that takes the remaining runs with it; the context is always closed.
  */
 async function once (mode) {
-  const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
+  const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, listMissing: null, manifests: {}, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
   let ctx = null
   try {
     ctx = await (await browserFor(mode === 'nortc' ? 'nortc' : 'plain')).newContext()
@@ -280,6 +315,8 @@ async function attempt (ctx, mode, r) {
     ws.on('framereceived', (f) => {
       const s = typeof f.payload === 'string' ? f.payload : ''
       if (s.includes(BEACON_KIND)) r.beaconFrames++
+      const listing = listingOf(s)
+      if (listing !== null && WANTED.includes(listing.address)) r.manifests[listing.address] = listing.title
       const who = beaconSeeder(s)
       if (who === null) return
       if (r.seeder === null) r.seeder = ms()
