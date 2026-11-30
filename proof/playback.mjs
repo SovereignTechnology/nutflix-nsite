@@ -22,8 +22,8 @@
 // One `RUN {json}` line per run, all times in ms from navigation:
 //   dom, rendered   the page parsed; the app drew into #root
 //   listed          alphaoff: when the Network feed showed a card for each intended video (null: not within
-//                   30 s); `listMissing` names the ones without, `listCards` counts all cards, `manifests` has
-//                   the titles the relays' listing events gave, `listStage` says where it stopped. The cut is proven BEFORE navigation, so
+//                   30 s); `listOpened` has the address each opened card led to, `listMissing` the intended ones
+//                   no card led to, `listCards` counts all cards, `listStage` says where it stopped. The cut is proven BEFORE navigation, so
 //                   the probe's time is in none of these
 //   cutProven       alphaoff: alpha's page and address did not answer, and `rtcCut` (the WebRTC filter,
 //                   tried on a known alpha server, candidate and SDP line, with controls that must survive)
@@ -143,18 +143,6 @@ const rtcPairs = (page) => page.evaluate(async () => {
   return out
 }).catch(() => [])
 
-/** The listing (kind 38504) a relay frame carries, as its address and title; null for any other frame. */
-function listingOf (s) {
-  if (!/"kind":\s*38504/.test(s)) return null
-  try {
-    const [type, , ev] = JSON.parse(s)
-    if (type !== 'EVENT' || ev.kind !== 38504) return null
-    const tag = (n) => ev.tags.find((t) => t[0] === n)?.[1]
-    const title = tag('title')
-    return typeof title === 'string' ? { address: `38504:${ev.pubkey}:${tag('d')}`, title } : null
-  } catch { return null }
-}
-
 /** A websocket frame's beacon for VIDEO, as its seeder's key, or null. */
 function beaconSeeder (s) {
   if (!s.includes(BEACON_KIND) || !s.includes(VIDEO)) return null
@@ -166,40 +154,64 @@ function beaconSeeder (s) {
   } catch { return null }
 }
 
-/**
- * alphaoff: open the Network feed and wait (30 s) for a card of EACH intended video IN ITS PANEL. A card
- * names no address, so it is matched by title: the title in the listing event (kind 38504) that a relay sent
- * the page for that address. A missing Network tab, or one that does not become selected, fails the listing
- * at a named stage (`listStage`).
- */
-async function networkListing (page, r, ms) {
+/** Select the Network tab; its panel, or null with `listStage` set. */
+async function networkPanel (page, r) {
   const tab = page.locator('[role="tablist"] [role="tab"]', { hasText: 'Network' }).first()
-  try { await tab.waitFor({ timeout: 15_000 }) } catch { r.listStage = 'no Network tab'; return }
+  try { await tab.waitFor({ timeout: 15_000 }) } catch { r.listStage = 'no Network tab'; return null }
   if (await tab.getAttribute('aria-selected') !== 'true') {
-    try { await tab.click({ timeout: 5_000 }) } catch { r.listStage = 'Network tab click failed'; return }
+    try { await tab.click({ timeout: 5_000 }) } catch { r.listStage = 'Network tab click failed'; return null }
   }
   try {
     await page.waitForFunction((el) => el?.getAttribute('aria-selected') === 'true', await tab.elementHandle(), { timeout: 5_000 })
-  } catch { r.listStage = 'Network tab not selected'; return }
+  } catch { r.listStage = 'Network tab not selected'; return null }
   const id = await tab.getAttribute('id')
-  if (!id) { r.listStage = 'Network tab has no id'; return }
-  const panel = page.locator(`[role="tabpanel"][aria-labelledby="${id}"]`)
-  const cards = panel.locator('.nf-card:not(.nf-card--skeleton)')
-  const plain = (t) => t.replace(/\s+/g, ' ').trim()
-  const titles = async () => (await cards.locator('.nf-card__title').allTextContents().catch(() => [])).map(plain)
-  // The intended videos with no card of their title: a title counts once, however many cards show it.
-  const missing = (shown) => WANTED.filter((a) => { const t = r.manifests[a]; return t === undefined || !shown.includes(plain(t)) })
+  if (!id) { r.listStage = 'Network tab has no id'; return null }
+  return page.locator(`[role="tabpanel"][aria-labelledby="${id}"]`)
+}
+
+/**
+ * alphaoff: open the Network feed and wait (30 s) for a card of EACH intended video IN ITS PANEL. A card shows
+ * no address, so each is opened and identified by the one its route names (`#/watch/<address>`): a title can
+ * be anyone's. `listed` is when the cards that led there were shown, not when they had been opened.
+ */
+async function networkListing (page, r, ms) {
+  let panel = await networkPanel(page, r)
+  if (panel === null) return
+  const CARD = '.nf-card:not(.nf-card--skeleton)'
   const until = Date.now() + 30_000
-  let shown = await titles()
-  while (Date.now() < until && missing(shown).length > 0) { await page.waitForTimeout(200); shown = await titles() }
-  r.listCards = await cards.count()
-  r.listTitles = shown.slice(0, 4).map((t) => short(t, 60))
-  r.listMissing = missing(shown)
-  if (r.listMissing.length === 0) { r.listed = ms(); r.listStage = 'listed' }
-  else {
-    r.listStage = 'an intended video is not in the Network panel'
-    r.listShown = short(await panel.innerText({ timeout: 1000 }).catch(() => ''), 240)
+  let tried = 0
+  r.listMissing = [...WANTED]
+  while (Date.now() < until && r.listMissing.length > 0) {
+    const n = await panel.locator(CARD).count()
+    if (n < WANTED.length || n <= tried) { await page.waitForTimeout(200); continue }
+    tried = n
+    const at = ms()
+    r.listCards = n
+    r.listTitles = (await panel.locator(`${CARD} .nf-card__title`).allInnerTexts().catch(() => [])).slice(0, 4).map((t) => short(t, 60))
+    r.listOpened = []
+    r.listMissing = [...WANTED]
+    for (let i = 0; i < Math.min(n, 8) && r.listMissing.length > 0; i++) {
+      try {
+        if (i > 0) {
+          await page.evaluate(() => { location.hash = '#/' })
+          panel = await networkPanel(page, r)
+          if (panel === null) return
+        }
+        await panel.locator(CARD).nth(i).locator('.nf-card__title-button').click({ timeout: 30_000 })
+        await page.waitForFunction(() => location.hash.startsWith('#/watch/'), null, { timeout: 5_000 })
+      } catch (e) { r.listStage = `card ${i + 1} did not open: ${short(String(e?.message ?? e).split('\n')[0], 80)}`; return }
+      const a = await page.evaluate(() => { const h = location.hash.slice('#/watch/'.length).split('?')[0]; try { return decodeURIComponent(h) } catch { return h } })
+      r.listOpened.push(short(a, 200))
+      r.listMissing = r.listMissing.filter((w) => w !== a)
+    }
+    if (r.listMissing.length === 0) { r.listed = at; break }
+    await page.evaluate(() => { location.hash = '#/' })
+    panel = await networkPanel(page, r)
+    if (panel === null) return
   }
+  if (r.listed !== null) { r.listStage = 'listed'; return }
+  r.listStage = tried === 0 ? `fewer than ${WANTED.length} cards in the Network panel` : 'an intended video has no card in the Network panel'
+  r.listShown = short(await panel.innerText({ timeout: 1000 }).catch(() => ''), 240)
 }
 
 /**
@@ -268,7 +280,7 @@ async function browserFor (kind) {
  * recorded failed run, never a lost one that takes the remaining runs with it; the context is always closed.
  */
 async function once (mode) {
-  const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, listMissing: null, manifests: {}, button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
+  const r = { mode, noNames, cutProven: null, rtcCut: null, ok: false, dom: null, rendered: null, listed: null, listCards: null, listStage: null, listMissing: null, listOpened: [], button: null, click: null, seeder: null, seeders: [], beaconFrames: 0, firstOrigin: null, originRequests: 0, alphaRequests: 0, alphaOk: 0, playing: null, past8: null, rtcBytesAtFirstFrame: null, rtcBytesAt8s: null, rtc: null, pairs: [], problem: null, errors: [], csp: [] }
   let ctx = null
   try {
     ctx = await (await browserFor(mode === 'nortc' ? 'nortc' : 'plain')).newContext()
@@ -315,8 +327,6 @@ async function attempt (ctx, mode, r) {
     ws.on('framereceived', (f) => {
       const s = typeof f.payload === 'string' ? f.payload : ''
       if (s.includes(BEACON_KIND)) r.beaconFrames++
-      const listing = listingOf(s)
-      if (listing !== null && WANTED.includes(listing.address)) r.manifests[listing.address] = listing.title
       const who = beaconSeeder(s)
       if (who === null) return
       if (r.seeder === null) r.seeder = ms()

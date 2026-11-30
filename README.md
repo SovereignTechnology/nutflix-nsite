@@ -163,14 +163,14 @@ alpha's address may answer, and the WebRTC filter must remove alpha's entries an
   filtered, and the self-test does not cover it.
 
 A run passes when the Network feed shows a card for each of the two published videos (`WANTED` in `playback.mjs`;
-a card names no address, so it is matched by the title in that video's listing event), the video plays 8 s with bytes
+a card shows no address, so each is opened and identified by the one its route names), the video plays 8 s with bytes
 over WebRTC, and no HTTP request to alpha got an answer (`alphaFree`; a websocket to alpha that opens is not counted).
 Each `RUN` line records the parts separately (`listOk`, `playOk`, `alphaFree`).
 
 **Last runs, 2026-11-30, on pin pear `1e0fef5`, home runner, nsite.lol, two runs per pass: the listing passes,
 playback fails, as expected.** The cut by name and address, and the WebRTC filter's literal-IPv4 self-test, were
 proven in all four runs, and no HTTP request to alpha got an answer.
-- **Listing:** both videos, 8.7 and 8.2 s after navigation when alpha's names hang, 3.0 and 2.3 s when they do not
+- **Listing:** both videos, 8.8 and 8.3 s after navigation when alpha's names hang, 2.9 and 3.7 s when they do not
   resolve (two runs each, so the gap is an indication, not a measurement). Earlier runs that day, with a listing check
   that only counted cards, took up to 19.6 s when the names hang.
 - **Earlier runs, 2026-11-27** (8 on nsite.lol and nwb.tf, then 2 on nsite.lol with the stricter listing check): listing passed and
