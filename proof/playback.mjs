@@ -216,7 +216,10 @@ async function once (browser, mode) {
   await ctx.addInitScript(watchRtc, { cut, ip: ALPHA_IP })
   // A request to alpha's address itself (no name for the resolver rules to catch): held, then failed.
   if (cut) await ctx.route((u) => u.hostname === ALPHA_IP, async (route) => { await new Promise((f) => setTimeout(f, 30_000)); await route.abort('timedout').catch(() => undefined) })
-  const proof = mode === 'alphaoff' ? await proveCut(ctx) : null
+  // A proof that could not run (a page that would not open) is a failed proof, not a lost run.
+  const proof = mode === 'alphaoff'
+    ? await proveCut(ctx).catch((e) => ({ answered: [], rtc: { ok: false, error: short(e) } }))
+    : null
   const page = await ctx.newPage()
   const t0 = Date.now()
   const ms = () => Date.now() - t0
@@ -243,7 +246,11 @@ async function once (browser, mode) {
     if (proof !== null) {
       r.rtcCut = proof.rtc
       r.cutProven = proof.answered.length === 0 && proof.rtc?.ok === true
-      if (!r.cutProven) throw new Error(proof.answered.length > 0 ? `alpha answered: ${proof.answered.join(' ')}` : 'the WebRTC cut does not hold')
+      if (!r.cutProven) {
+        throw new Error(proof.answered.length > 0
+          ? `alpha answered: ${proof.answered.join(' ')}`
+          : proof.rtc?.error ? `the cut could not be proven: ${proof.rtc.error}` : 'the WebRTC cut does not hold')
+      }
     }
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 60_000 })
     r.dom = ms()
