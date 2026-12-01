@@ -155,9 +155,11 @@ kata-run --where agentrun --net --no-setup --timeout 3300 --max-wait 5400 -- \
   bash proof/playback-vm.sh --alpha-off https://<npub>.nsite.lol/ https://<npub>.nwb.tf/
 ```
 
-alpha is cut off, and each run proves the cut before it opens the site: neither `https://web.nutflix.xyz/` nor
-alpha's address may answer, and the WebRTC filter must remove alpha's entries and leave the controls alone. The guest has no firewall rights, so the cut is made in the browser
-(`playback.mjs`, "How alpha is cut"):
+alpha is cut off, and each run checks this before it opens the site: neither `https://web.nutflix.xyz/` nor alpha's
+address may answer a 10 s probe, and the WebRTC filter must remove alpha's entries and leave the controls alone. The
+probe shows that the page cannot reach alpha, which is what the drill needs. It does not show that the cut is why: an
+alpha that is really down, or an address that hangs anyway, reads the same. The guest has no firewall rights, so the
+cut is made in the browser (`playback.mjs`, "How alpha is cut"):
 - alpha's names (`*.nutflix.xyz`; the apex is not alpha) resolve to an unroutable address, so connections hang
   as they did in the outage. A second pass makes them not resolve at all.
 - requests to alpha's address are held, then failed.
@@ -172,14 +174,15 @@ a websocket to alpha that opens is not counted). The 4K video must be listed; wh
 Each `RUN` line records the parts separately (`listOk`, `playOk`, `alphaFree`).
 
 **Last runs, 2026-11-30, on pin pear `1e0fef5`, home runner, nsite.lol, two runs per pass: the listing passes,
-playback fails, as expected.** The cut by name and address, and the WebRTC filter's literal-IPv4 self-test, were
-proven in all four runs, and no HTTP request to alpha got an answer.
+playback fails, as expected.** In all four runs neither alpha's name nor its address answered the probe, the WebRTC
+filter's literal-IPv4 self-test passed, and no HTTP request to alpha got an answer.
 - **Listing:** both videos, 8.8 and 8.3 s after navigation when alpha's names hang, 2.9 and 3.7 s when they do not
   resolve (two runs each, so the gap is an indication, not a measurement). Earlier runs that day, with a listing check
   that only counted cards, took up to 19.6 s when the names hang.
-- **Earlier runs, 2026-11-27** (8 on nsite.lol and nwb.tf, then 2 on nsite.lol with the stricter listing check): listing passed and
-  playback failed in all 10, and the cut by name and address held. The WebRTC filter was not tested in them
-  (it removed 0 servers and 0 candidates), and their times include up to 20 s of probing the cut.
+- **Earlier runs, 2026-11-27** (8 on nsite.lol and nwb.tf, then 2 on nsite.lol with the stricter listing check):
+  listing passed and playback failed in all 10, and neither alpha's name nor its address answered the probe. The
+  WebRTC filter was not tested in them (it removed 0 servers and 0 candidates), and their times include up to 20 s
+  of probing the cut.
 - **Playback:** no beacon frame of any kind arrived. Pear `1e0fef5` reads beacons from its scoped relays only
   (`#beaconRelays()`). Pear #157 also reads them from the read relays, where booty announces since 2026-11-26.
   One peer connection was created at page load in each run; it never finished gathering or connected.
