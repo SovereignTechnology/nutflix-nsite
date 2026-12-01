@@ -13,6 +13,6 @@
   },
   "dependencies": {
     "nostr-tools": "2.26.0",
-    "ws": "8.22.2"
+    "ws": "8.23.0"
   }
 }
