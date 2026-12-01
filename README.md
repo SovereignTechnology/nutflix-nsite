@@ -145,6 +145,51 @@ nwb.tf and web.nutflix.xyz, with no page error and no CSP violation. It has not 
 - **Not covered here:** alpha's stricter check that the selected pair names its mesh endpoint and that no
   tracker websocket opens (`kata/nfxweb/proof/run-prove-live.sh`, which assumes web.nutflix.xyz's headers).
 
+### The alpha-off drill
+
+The plan "Nutflix keeps working when alpha is unreachable" (2026-11-26) uses this drill as its acceptance
+gate. Once it passes, it runs before every PIN and publish here:
+
+```sh
+kata-run --where agentrun --net --no-setup --timeout 3300 --max-wait 5400 -- \
+  bash proof/playback-vm.sh --alpha-off https://<npub>.nsite.lol/ https://<npub>.nwb.tf/
+```
+
+alpha is cut off, and each run checks this before it opens the site: neither `https://web.nutflix.xyz/` nor alpha's
+address may answer a 10 s probe, and the WebRTC filter must remove alpha's entries and leave the controls alone. The
+probe shows that the page cannot reach alpha, which is what the drill needs. It does not show that the cut is why: an
+alpha that is really down, or an address that hangs anyway, reads the same. The guest has no firewall rights, so the
+cut is made in the browser (`playback.mjs`, "How alpha is cut"):
+- alpha's names (`*.nutflix.xyz`; the apex is not alpha) resolve to an unroutable address, so connections hang
+  as they did in the outage. A second pass makes them not resolve at all.
+- requests to alpha's address are held, then failed.
+- no peer connection sees alpha's STUN servers, or an ICE candidate that carries alpha's IPv4 address as text, in a
+  description whose lines end in CRLF or in LF alone. A candidate given as a name (a hostname, an mDNS name) is not
+  filtered, and the self-test does not cover it.
+
+A run passes when the Network feed shows a card for each of the two published videos (`WANTED` in `playback.mjs`;
+a card shows no address, so each is opened and identified by the one its route names), one of them (`VIDEO`, the one
+without the `-4k60` suffix) plays 8 s with bytes over WebRTC, and no HTTP request to alpha got an answer (`alphaFree`;
+a websocket to alpha that opens is not counted). The 4K video must be listed; whether it plays is not part of the drill.
+Each `RUN` line records the parts separately (`listOk`, `playOk`, `alphaFree`).
+
+**Last runs, 2026-11-30, on pin pear `1e0fef5`, home runner, nsite.lol, two runs per pass: the listing passes,
+playback fails, as expected.** In all four runs neither alpha's name nor its address answered the probe, the WebRTC
+filter's literal-IPv4 self-test passed, and no HTTP request to alpha got an answer.
+- **Listing:** both videos, 8.8 and 8.3 s after navigation when alpha's names hang, 2.9 and 3.7 s when they do not
+  resolve (two runs each, so the gap is an indication, not a measurement). Earlier runs that day, with a listing check
+  that only counted cards, took up to 19.6 s when the names hang.
+- **Earlier runs, 2026-11-27** (8 on nsite.lol and nwb.tf, then 2 on nsite.lol with the stricter listing check):
+  listing passed and playback failed in all 10, and neither alpha's name nor its address answered the probe. The
+  WebRTC filter was not tested in them (it removed 0 servers and 0 candidates), and their times include up to 20 s
+  of probing the cut.
+- **Playback:** no beacon frame of any kind arrived. Pear `1e0fef5` reads beacons from its scoped relays only
+  (`#beaconRelays()`). Pear #157 also reads them from the read relays, where booty announces since 2026-11-26.
+  One peer connection was created at page load in each run; it never finished gathering or connected.
+- **Still missing for playback:** start-up files (hash list, playlists, inits) come only from alpha's HTTPS
+  origin until they come over WebRTC (W2 in the WebRTC-first plan).
+- **Not covered:** a punch from outside the home NAT. `kata-run --net` runs on the home runner only.
+
 ## Updating
 
 A new pear release moves alpha's `PEAR.pin` first (the pear session's `m5.sh site`). Then:
