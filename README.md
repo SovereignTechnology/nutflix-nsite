@@ -36,9 +36,11 @@ is reserved for SovTech's own nsite.
 1. Cameron mints it in Bunker46 (the web UI is reachable from laptop2). The nsec stays in Bunker46; it
    never reaches this repo, a laptop or alpha.
 2. Its npub goes in `publisher.npub` (one line; an nsec there is refused).
-3. Each publish run pairs a fresh NIP-46 connection: in Bunker46 generate a bunker URI that may
+3. One NIP-46 connection, saved once and reused (`--signer`): in Bunker46 generate a bunker URI that may
    `sign_event` **only kinds 15128, 10063, 10002 and 24242**. That is all `publish.sh` ever asks for
-   (`src/events.mjs`). Delete the connection after the run: its client key is gone with the process.
+   (`src/events.mjs`). Save it with `nostr-signer connect nutflix-nsite <publisher npub>`. It can sign
+   those kinds until it is revoked in Bunker46. Without `--signer`, `publish.sh` asks for a fresh link
+   instead: delete that connection after the run, its client key is gone with the process.
 
 ## Getting the site tar
 
@@ -61,12 +63,13 @@ hash again. Nothing is extracted to disk.
 ```sh
 npm ci --ignore-scripts
 ./publish.sh --site-tar <tar> --dry-run   # offline: checks the tar, shows the plan and the first events
-./publish.sh --site-tar <tar>             # in a terminal: the bunker URI is read with echo off
+./publish.sh --site-tar <tar> --signer nutflix-nsite   # the saved connection
+./publish.sh --site-tar <tar>             # or a fresh one, in a terminal: its URI is read with echo off
 ```
 
 What the real run does, each step a stop if it fails (detail: `src/publish.mjs`'s header):
 
-1. The bunker must sign for `publisher.npub`'s key, or nothing is asked of it.
+1. The signer must sign for `publisher.npub`'s key, or nothing is asked of it.
 2. A summary; you type `publish`. Nothing is signed before this.
 3. One upload token (kind 24242, BUD-11) per blob, scoped to that blob's hash and the servers' domains,
    valid 20 minutes, never written to disk. Every signed event is checked: exactly its template, the
