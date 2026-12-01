@@ -166,8 +166,9 @@ alpha's address may answer, and the WebRTC filter must remove alpha's entries an
   filtered, and the self-test does not cover it.
 
 A run passes when the Network feed shows a card for each of the two published videos (`WANTED` in `playback.mjs`;
-a card shows no address, so each is opened and identified by the one its route names), the video plays 8 s with bytes
-over WebRTC, and no HTTP request to alpha got an answer (`alphaFree`; a websocket to alpha that opens is not counted).
+a card shows no address, so each is opened and identified by the one its route names), one of them (`VIDEO`, the one
+without the `-4k60` suffix) plays 8 s with bytes over WebRTC, and no HTTP request to alpha got an answer (`alphaFree`;
+a websocket to alpha that opens is not counted). The 4K video must be listed; whether it plays is not part of the drill.
 Each `RUN` line records the parts separately (`listOk`, `playOk`, `alphaFree`).
 
 **Last runs, 2026-11-30, on pin pear `1e0fef5`, home runner, nsite.lol, two runs per pass: the listing passes,

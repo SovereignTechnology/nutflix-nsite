@@ -23,8 +23,8 @@
 //   dom, rendered   the page parsed; the app drew into #root
 //   listed          alphaoff: when the Network feed showed a card for each intended video (null: not within
 //                   30 s); `listOpened` has the address each opened card led to, `listMissing` the intended ones
-//                   no card led to, `listCards` counts all cards, `listStage` says where it stopped. The cut is proven BEFORE navigation, so
-//                   the probe's time is in none of these
+//                   no card led to, `listCards` counts all cards, `listStage` says where it stopped. The cut is
+//                   proven BEFORE navigation, so the probe's time is in none of these
 //   cutProven       alphaoff: alpha's page and address did not answer, and `rtcCut` (the WebRTC filter,
 //                   tried on a known alpha server, candidate and SDP line, with controls that must survive)
 //   button          the video's page is up (its Play button)
