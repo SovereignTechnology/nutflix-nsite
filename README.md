@@ -126,23 +126,28 @@ kata-run --where agentrun --net --no-setup --timeout 3300 --max-wait 5400 -- \
 Each URL gets three kinds of run: Play pressed at once (`cold`), Play pressed after the seeder's beacon has
 arrived (`settled`), and the same in a browser whose WebRTC cannot use UDP (`nortc`).
 
-**Last run, 2026-11-22, on the previous pin (pear `008b2f3`): 21 of 21 played past 8 s** on nsite.lol,
-nwb.tf and web.nutflix.xyz, with no page error and no CSP violation. It has not been run again since pear
-`1e0fef5` was published on 2026-11-26. Click to first frame:
+**Last run, 2026-12-01, on this pin (pear `b96f6f4`): 14 of 14 played past 8 s** on nsite.lol and
+web.nutflix.xyz, with no page error and no CSP violation. nwb.tf still served the previous site (the
+manifest was not on relay.primal.net yet), so it was left out. Click to first frame:
 
 | Run | Click to first frame |
 |---|---|
-| `cold` | 44.7-55.3 s, of which 41.8-51.7 s is waiting for a beacon |
-| `settled` | 3.4-5.1 s |
-| `nortc` | 3.7-5.1 s, plus one 14.7 s outlier on nsite.lol |
+| `cold` | 37.7-61.1 s, of which 34.8-57.9 s is waiting for a beacon |
+| `settled` | 3.7-5.3 s |
+| `nortc` | 2.5-3.1 s |
+
+The 2026-11-22 run (pear `008b2f3`, 21 of 21) had `cold` 44.7-55.3 s, `settled` 3.4-5.1 s.
 
 - **The slow start is the wait for a seeder's beacon** (the page's "Finding seeders…"). Beacons are
   ephemeral and republished every 60 s, so the wait is anywhere from 0 to 60 s. The harness's runs follow
-  each other and fall into step with the beacon, which is why its `cold` waits all land near 45 s.
-- **WebRTC does not delay the first frame.** Blocking it changes nothing, and the first frame arrives
-  over HTTPS with at most 2 KB received over WebRTC. The mesh then connects and carries 3.5-20 MB within the
-  next 8 s.
-- **Not covered here:** alpha's stricter check that the selected pair names its mesh endpoint and that no
+  each other and fall into step with the beacon, which is why its `cold` waits all land near 45 s. A
+  seeder on nfx 0.1.4 beacons every 30 s, which should shorten it; alpha's still ran nfx 0.1.3 on
+  2026-12-01.
+- **WebRTC carries video from the start.** In the 10 runs with it on, 2 KB to 1.7 MB had arrived over it
+  by the first frame and 5.2 to 28.0 MB by the time playback passed 8 s. Blocking it (`nortc`) did not delay the
+  first frame, which then comes over HTTPS.
+- **Not covered here:** how many segments came from which source; alpha's predeploy proof counted them.
+- **Nor:** alpha's stricter check that the selected pair names its mesh endpoint and that no
   tracker websocket opens (`kata/nfxweb/proof/run-prove-live.sh`, which assumes web.nutflix.xyz's headers).
 
 ### The alpha-off drill
