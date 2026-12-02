@@ -179,22 +179,27 @@ without the `-4k60` suffix) plays 8 s with bytes over WebRTC, and no HTTP reques
 a websocket to alpha that opens is not counted). The 4K video must be listed; whether it plays is not part of the drill.
 Each `RUN` line records the parts separately (`listOk`, `playOk`, `alphaFree`).
 
-**Last runs, 2026-11-30, on pin pear `1e0fef5`, home runner, nsite.lol, two runs per pass: the listing passes,
-playback fails, as expected.** In all four runs neither alpha's name nor its address answered the probe, the WebRTC
-filter's literal-IPv4 self-test passed, and no HTTP request to alpha got an answer.
-- **Listing:** both videos, 8.8 and 8.3 s after navigation when alpha's names hang, 2.9 and 3.7 s when they do not
-  resolve (two runs each, so the gap is an indication, not a measurement). Earlier runs that day, with a listing check
-  that only counted cards, took up to 19.6 s when the names hang.
-- **Earlier runs, 2026-11-27** (8 on nsite.lol and nwb.tf, then 2 on nsite.lol with the stricter listing check):
-  listing passed and playback failed in all 10, and neither alpha's name nor its address answered the probe. The
-  WebRTC filter was not tested in them (it removed 0 servers and 0 candidates), and their times include up to 20 s
-  of probing the cut.
-- **Playback:** no beacon frame of any kind arrived. Pear `1e0fef5` reads beacons from its scoped relays only
-  (`#beaconRelays()`). Pear #157 also reads them from the read relays, where booty announces since 2026-11-26.
-  One peer connection was created at page load in each run; it never finished gathering or connected.
-- **Still missing for playback:** start-up files (hash list, playlists, inits) come only from alpha's HTTPS
-  origin until they come over WebRTC (W2 in the WebRTC-first plan).
+**Last runs, 2026-12-02, on pin pear `b96f6f4`, home runner, nsite.lol, two runs per pass (agent-run job 24209):
+the listing passes and beacons arrive; playback fails, as expected.** In all four runs neither alpha's name nor its
+address answered the probe, the WebRTC filter's literal-IPv4 self-test passed, and no HTTP request to alpha got an
+answer.
+- **Listing:** both videos, each card opened by its address: 8.5 and 8.1 s after navigation when alpha's names hang,
+  3.0 and 2.5 s when they do not resolve (two runs each, so the gap is an indication, not a measurement).
+- **Beacons:** 13 to 16 beacon frames per run, and one seeder found 4.6 to 10.4 s after navigation. On `1e0fef5` none
+  arrived: pear #157 reads beacons from the read relays too, where booty announces since 2026-11-26.
+- **Playback:** failed in all four at about 68 to 73 s, with "no origin served a hash list that verifies". Start-up
+  files (hash list, playlists, inits) come only from alpha's HTTPS origin until they come over WebRTC (W2 in the
+  WebRTC-first plan). The one peer connection created at page load never finished gathering.
+- **Not drilled on this pin:** nwb.tf.
 - **Not covered:** a punch from outside the home NAT. `kata-run --net` runs on the home runner only.
+
+**Earlier runs.** 2026-11-30, pin pear `1e0fef5`, nsite.lol, four runs: the listing passed (8.8 and 8.3 s with alpha's
+names hanging, 2.9 and 3.7 s with them unresolvable), no beacon frame arrived, and playback failed. Pear `1e0fef5` read
+beacons from its scoped relays only (`#beaconRelays()`). Earlier runs that day, with a listing check that only
+counted cards, took up to 19.6 s when the names hang. 2026-11-27, 8 runs on nsite.lol and nwb.tf, then 2 on
+nsite.lol with the stricter listing check: listing passed and playback failed in all 10, and neither alpha's name nor
+its address answered the probe. The WebRTC filter was not tested in them (it removed 0 servers and 0 candidates), and
+their times include up to 20 s of probing the cut.
 
 ## Updating
 
