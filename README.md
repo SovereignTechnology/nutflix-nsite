@@ -128,7 +128,8 @@ arrived (`settled`), and the same in a browser whose WebRTC cannot use UDP (`nor
 
 **Last run, 2026-12-01, on this pin (pear `b96f6f4`): 14 of 14 played past 8 s** on nsite.lol and
 web.nutflix.xyz, with no page error and no CSP violation. nwb.tf still served the previous site (the
-manifest was not on relay.primal.net yet), so it was left out. Click to first frame:
+manifest was not on relay.primal.net yet), so it was left out; it serves this pin since 2026-12-02
+00:23Z (`verify.sh`), not yet played there. Click to first frame:
 
 | Run | Click to first frame |
 |---|---|
