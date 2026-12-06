@@ -190,7 +190,12 @@ answer.
 - **Playback:** failed in all four at about 68 to 73 s, with "no origin served a hash list that verifies". Start-up
   files (hash list, playlists, inits) come only from alpha's HTTPS origin until they come over WebRTC (W2 in the
   WebRTC-first plan). The one peer connection created at page load never finished gathering.
-- **Not drilled on this pin:** nwb.tf.
+- **nwb.tf, same pin and runner (agent-run job 24348, which ran both hosts again):** the same result. Listing: both
+  videos, 9.7 and 9.2 s after navigation when alpha's names hang, 3.5 and 3.5 s when they do not resolve (two runs each).
+  Beacons: 10 to 16 beacon frames per run, and one seeder found 5.0 to 11.3 s after navigation. Playback failed in all
+  four with "no origin served a hash list that verifies"; the cut was proven in each run, and no HTTP request to alpha
+  got an answer. The same job's second pass on nsite.lol agrees (listing 8.5 and 8.3 s hanging, 2.5 and 2.5 s unresolvable;
+  playback failed in all four).
 - **Not covered:** a punch from outside the home NAT. `kata-run --net` runs on the home runner only.
 
 **Earlier runs.** 2026-11-30, pin pear `1e0fef5`, nsite.lol, four runs: the listing passed (8.8 and 8.3 s with alpha's
