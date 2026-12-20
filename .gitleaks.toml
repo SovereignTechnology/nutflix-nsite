@@ -1,13 +1,17 @@
-# gitleaks config: the default rules plus named exceptions (repo-scan 2026-12, R-15).
-# Each allowlist names its rule AND its exact file, anchored at the repo root, so a real secret
-# anywhere else, or another rule's hit in that file, still fails the scan. out/ is untracked.
+# gitleaks config: the default rules plus one named exception (repo-scan 2026-12, R-15).
+# The allowlist needs all three: its rule, the exact file, and the exact value (condition AND).
+# The value is the publisher's PUBLIC npub (the same as publisher.npub), which the generic-api-key
+# rule reads as a token. Any other value in that file, or anything anywhere else, still fails.
+# out/ is build output: untracked and never allowlisted.
 
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "verify.sh's report names the publisher's PUBLIC key (the npub in publisher.npub) on its Key: line; only an npub, only there"
+description = "the publisher's public npub in the gateway status table"
 targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''^gateways-status\.md$''']
-regexes = ['''^npub1[02-9ac-hj-np-z]{58}$''']
+regexes = [
+  '''^npub1t2uhpqsznqhcn5q2ljl6ckrq7gmnnk92dhg5jdd4dnfkdknudw9q6069jk$''',
+]
