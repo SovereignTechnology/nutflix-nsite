@@ -70,7 +70,8 @@ test('a 400 about the token encoding is retried in standard base64; a 400 about 
 test('redirects: only to a public https name, and only to the same hash', async () => {
   assert.ok(redirectTargetOk(new URL('https://cdn.example.org/x')));
   for (const u of ['http://cdn.example.org/x', 'https://127.0.0.1/x', 'https://[::1]/x', 'https://10.0.0.1/x',
-    'https://localhost/x', 'https://nas.local/x', 'https://box.ts.net/x', 'https://intranet/x'])
+    'https://localhost/x', 'https://nas.local/x', 'https://box.ts.net/x', 'https://intranet/x',
+    'https://localhost./x', 'https://nas.local./x', 'https://box.ts.net../x', 'https://intranet./x'])
     assert.equal(redirectTargetOk(new URL(u)), false, u);
   const f = files[0];
   const server = { url: 'https://blossom.example', host: 'blossom.example' };
@@ -83,6 +84,35 @@ test('redirects: only to a public https name, and only to the same hash', async 
   assert.match((await checkServed(server, f, via(`https://cdn.example.org/${'0'.repeat(64)}`))).why, /without the blob hash/);
   const loop = async (url) => answer(307, { location: `${url.replace(/\/[^/]*$/, '')}/${f.sha256}` });
   assert.match((await checkServed(server, f, loop)).why, /too many redirects/);
+});
+
+test('a 3xx that is no redirect is reported by its number, after one request', async () => {
+  const f = files[0];
+  const server = { url: 'https://blossom.example', host: 'blossom.example' };
+  for (const status of [300, 304])
+    for (const headers of [{}, { location: `https://cdn.example.org/${f.sha256}` }]) {
+      let gets = 0;
+      const answer = async () => {
+        gets++;
+        return new Response(null, { status, headers });
+      };
+      assert.deepEqual(await checkServed(server, f, answer), { ok: false, why: `GET answered ${status}` });
+      assert.equal(gets, 1, `requests after a ${status}`);
+    }
+});
+
+test('301, 302, 303, 307 and 308 are followed; without a Location they are named as that', async () => {
+  const f = files[0];
+  const server = { url: 'https://blossom.example', host: 'blossom.example' };
+  for (const status of [301, 302, 303, 307, 308]) {
+    const moved = async (url) =>
+      url.startsWith('https://blossom.example/')
+        ? new Response(null, { status, headers: { location: `https://cdn.example.org/${f.sha256}` } })
+        : new Response(f.data);
+    assert.equal((await checkServed(server, f, moved)).ok, true, `a ${status} is followed`);
+    const bare = async () => new Response(null, { status });
+    assert.match((await checkServed(server, f, bare)).why, /without a usable Location/, `a ${status} to nowhere`);
+  }
 });
 
 /** A gateway serving `files` at /<path> and index.html at /, with `opts` breaking it on purpose. */
@@ -169,6 +199,8 @@ test('checkRelays: the newest valid manifest by the key, matched against PIN', a
   assert.equal(r.manifest.matchesPin, true);
   assert.deepEqual(r.relayList, ['wss://relay.nsite.lol']);
   assert.equal(manifestMatches(old, pf), false);
+  const noHashes = pf.map((f) => ['path', `/other${f.path}`]);
+  assert.equal(manifestMatches({ tags: noHashes }, pf), false);
   const md = statusMarkdown({ pin, npub: k.npub, checked: 'now', relays: r, results: [] });
   assert.match(md, /matches PIN/);
 });

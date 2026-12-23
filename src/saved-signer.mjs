@@ -103,9 +103,16 @@ export function connectSaved(alias, { program = 'nostr-signer', timeoutMs = SAVE
       }
     },
     signEvent: async (template) => {
-      session ??= start(program, ['sign', alias, '--lines'], timeoutMs);
-      session.write(`${JSON.stringify(template)}\n`);
-      return parse(await session.next(), 'event');
+      const current = (session ??= start(program, ['sign', alias, '--lines'], timeoutMs));
+      try {
+        current.write(`${JSON.stringify(template)}\n`);
+        return parse(await current.next(), 'event');
+      } catch (e) {
+        // Its answer may still come, and would be taken for the next event's: that one gets a new process.
+        if (session === current) session = undefined;
+        await current.stop();
+        throw e;
+      }
     },
     close: async () => {
       await session?.stop();

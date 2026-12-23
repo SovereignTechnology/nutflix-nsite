@@ -9,6 +9,8 @@ export const UPLOAD_TIMEOUT_MS = 60_000;
 export const FETCH_TIMEOUT_MS = 30_000;
 const DESCRIPTOR_MAX = 64 * 1024;
 const MAX_REDIRECTS = 3;
+// The answers that name another URL to GET. A 300 or a 304 does not, so it is an answer like any other.
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const TOKEN_ENCODING = /base64|padding|token/i;
 
 /**
@@ -54,7 +56,9 @@ const HASH_IN_URL = /([0-9a-f]{64})(?:\.[A-Za-z0-9]{1,10})?$/;
  */
 export function redirectTargetOk(url) {
   if (url.protocol !== 'https:' || url.username || url.password) return false;
-  const h = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  // `localhost.` is `localhost`: the dots at the end say only that the name is complete.
+  let h = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  while (h.endsWith('.')) h = h.slice(0, -1);
   if (isIP(h) !== 0) return false;
   if (!h.includes('.') || /(^|\.)(localhost|local|internal|lan|home|arpa|ts\.net)$/.test(h)) return false;
   return true;
@@ -69,15 +73,13 @@ export async function checkServed(server, file, fetchImpl = fetch) {
   let res;
   for (let hop = 0; ; hop++) {
     res = await fetchImpl(url.href, { redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (res.status < 300 || res.status >= 400) break;
+    if (!REDIRECTS.has(res.status)) break;
     await res.body?.cancel();
     if (hop === MAX_REDIRECTS) return { ok: false, why: 'GET: too many redirects' };
-    let next;
-    try {
-      next = new URL(res.headers.get('location') ?? '', url);
-    } catch {
+    const location = res.headers.get('location');
+    if (!location || !URL.canParse(location, url))
       return { ok: false, why: 'GET: a redirect without a usable Location' };
-    }
+    const next = new URL(location, url);
     if (!redirectTargetOk(next)) return { ok: false, why: 'GET redirected to a non-https, local or IP address' };
     if (HASH_IN_URL.exec(next.pathname)?.[1] !== file.sha256)
       return { ok: false, why: 'GET redirected to a URL without the blob hash' };
