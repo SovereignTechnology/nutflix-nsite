@@ -7,9 +7,7 @@ deployed from `main`, and fixes land there. Once a tagged version exists this ta
 
 ## Reporting a vulnerability
 
-**Do not open a public issue.** Report it privately, either on GitHub (the Security tab, then
-[Report a vulnerability](https://github.com/SovereignTechnology/nutflix-nsite/security/advisories/new))
-or by email to <git@sovtech.pro>, with:
+**Do not open a public issue.** Report it by email to <services@sovtech.pro>, with:
 
 - a description of the issue and its impact
 - steps to reproduce, or a proof of concept
