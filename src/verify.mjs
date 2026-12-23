@@ -123,7 +123,10 @@ export function manifestMatches(ev, files) {
   const paths = ev.tags.filter((t) => t[0] === 'path');
   if (paths.length !== files.length) return false;
   const want = new Map(files.map((f) => [f.path, f.sha256]));
-  return paths.every((t) => want.get(t[1]) === t[2]) && new Set(paths.map((t) => t[1])).size === files.length;
+  return (
+    paths.every((t) => t.length === 3 && HEX64.test(t[2]) && want.has(t[1]) && want.get(t[1]) === t[2]) &&
+    new Set(paths.map((t) => t[1])).size === files.length
+  );
 }
 
 /**

@@ -104,6 +104,9 @@ test('CSP: what breaks the page is named', () => {
   assert.ok(cspProblems("default-src 'self'", 'h').includes('CSP default-src (for connect-src) blocks wss:'));
   assert.ok(cspProblems("connect-src * ; media-src *", 'h').includes('CSP connect-src blocks blob:'));
   assert.ok(cspProblems("connect-src * ; media-src *", 'h').includes('CSP media-src blocks blob:'));
+  // CSP3 `*` covers http/https/ws/wss (not blob:): connect-src * allows the relay ws/wss fetch.
+  assert.ok(!cspProblems('connect-src *', 'h').includes('CSP connect-src blocks wss:'));
+  assert.deepEqual(cspProblems('connect-src *', 'h'), ['CSP connect-src blocks blob:']);
   assert.deepEqual(cspProblems('sandbox allow-scripts', 'h'), ['CSP sandbox without allow-scripts and allow-same-origin']);
   assert.ok(cspProblems(`${PEAR_CSP}; require-trusted-types-for 'script'`, 'h').includes('CSP requires Trusted Types'));
 });
