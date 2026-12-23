@@ -54,7 +54,10 @@ const HASH_IN_URL = /([0-9a-f]{64})(?:\.[A-Za-z0-9]{1,10})?$/;
  */
 export function redirectTargetOk(url) {
   if (url.protocol !== 'https:' || url.username || url.password) return false;
-  const h = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  // An FQDN may carry a trailing dot (localhost. / box.ts.net.); strip it and empty labels
+  // before the IP/denylist checks so it cannot step around them.
+  const h = url.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
+  if (h === '' || h.startsWith('.') || h.includes('..')) return false;
   if (isIP(h) !== 0) return false;
   if (!h.includes('.') || /(^|\.)(localhost|local|internal|lan|home|arpa|ts\.net)$/.test(h)) return false;
   return true;
