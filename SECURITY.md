@@ -30,4 +30,4 @@ the hosting infrastructure, and issues that require an already-compromised machi
 ## CI
 
 `.github/workflows/security.yml` runs `node --test`, shellcheck on the shell scripts, gitleaks,
-CodeQL (javascript-typescript) and zizmor on every push and pull request.
+CodeQL (javascript-typescript) and zizmor on every push to `main` and every pull request.
