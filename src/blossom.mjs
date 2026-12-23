@@ -55,7 +55,8 @@ const HASH_IN_URL = /([0-9a-f]{64})(?:\.[A-Za-z0-9]{1,10})?$/;
 export function redirectTargetOk(url) {
   if (url.protocol !== 'https:' || url.username || url.password) return false;
   // `localhost.` is `localhost`: the dots at the end say only that the name is complete.
-  const h = url.hostname.replace(/^\[|\]$|\.+$/g, '').toLowerCase();
+  let h = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  while (h.endsWith('.')) h = h.slice(0, -1);
   if (isIP(h) !== 0) return false;
   if (!h.includes('.') || /(^|\.)(localhost|local|internal|lan|home|arpa|ts\.net)$/.test(h)) return false;
   return true;
