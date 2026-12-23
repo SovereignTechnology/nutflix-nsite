@@ -55,7 +55,7 @@ const DEFAULT_PORT = { https: '443', wss: '443', http: '80', ws: '80' };
  */
 function exprMatches(expr, scheme, host, pageHost) {
   if (expr === "'self'") return scheme === 'https' && host === pageHost; // CSP3 'self' also takes wss same-host; not needed
-  if (expr === '*') return scheme === 'https' || scheme === 'http'; // HTTP(S) or the page's own scheme (https)
+  if (expr === '*') return ['http', 'https', 'ws', 'wss'].includes(scheme); // a WebSocket is checked by its http(s) URL
   const s = /^([a-z][a-z0-9+.-]*):$/.exec(expr);
   if (s) return schemeMatch(s[1], scheme);
   const h = HOST_SOURCE.exec(expr);
