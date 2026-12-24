@@ -70,7 +70,8 @@ test('a 400 about the token encoding is retried in standard base64; a 400 about 
 test('redirects: only to a public https name, and only to the same hash', async () => {
   assert.ok(redirectTargetOk(new URL('https://cdn.example.org/x')));
   for (const u of ['http://cdn.example.org/x', 'https://127.0.0.1/x', 'https://[::1]/x', 'https://10.0.0.1/x',
-    'https://localhost/x', 'https://nas.local/x', 'https://box.ts.net/x', 'https://intranet/x'])
+    'https://localhost/x', 'https://nas.local/x', 'https://box.ts.net/x', 'https://intranet/x',
+    'https://localhost./x', 'https://nas.local./x', 'https://box.ts.net../x', 'https://intranet./x'])
     assert.equal(redirectTargetOk(new URL(u)), false, u);
   const f = files[0];
   const server = { url: 'https://blossom.example', host: 'blossom.example' };
@@ -169,6 +170,8 @@ test('checkRelays: the newest valid manifest by the key, matched against PIN', a
   assert.equal(r.manifest.matchesPin, true);
   assert.deepEqual(r.relayList, ['wss://relay.nsite.lol']);
   assert.equal(manifestMatches(old, pf), false);
+  const noHashes = pf.map((f) => ['path', `/other${f.path}`]);
+  assert.equal(manifestMatches({ tags: noHashes }, pf), false);
   const md = statusMarkdown({ pin, npub: k.npub, checked: 'now', relays: r, results: [] });
   assert.match(md, /matches PIN/);
 });
