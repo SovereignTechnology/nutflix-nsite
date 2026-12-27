@@ -70,7 +70,10 @@ test('a 400 about the token encoding is retried in standard base64; a 400 about 
 test('redirects: only to a public https name, and only to the same hash', async () => {
   assert.ok(redirectTargetOk(new URL('https://cdn.example.org/x')));
   for (const u of ['http://cdn.example.org/x', 'https://127.0.0.1/x', 'https://[::1]/x', 'https://10.0.0.1/x',
-    'https://localhost/x', 'https://nas.local/x', 'https://box.ts.net/x', 'https://intranet/x'])
+    'https://localhost/x', 'https://nas.local/x', 'https://box.ts.net/x', 'https://intranet/x',
+    // FQDN trailing dot and empty labels must not slip past the denylist.
+    'https://localhost./x', 'https://nas.local./x', 'https://box.ts.net./x', 'https://relay.internal./x',
+    'https://127.0.0.1./x', 'https://cdn..example.org/x', 'https://.example.org/x'])
     assert.equal(redirectTargetOk(new URL(u)), false, u);
   const f = files[0];
   const server = { url: 'https://blossom.example', host: 'blossom.example' };
@@ -169,6 +172,15 @@ test('checkRelays: the newest valid manifest by the key, matched against PIN', a
   assert.equal(r.manifest.matchesPin, true);
   assert.deepEqual(r.relayList, ['wss://relay.nsite.lol']);
   assert.equal(manifestMatches(old, pf), false);
+  // A manifest tag needs a path + 64-hex hash; hashless/bogus path tags are not a match.
+  for (const tags of [
+    [['path', 'bogus'], ['path', 'other']],
+    pf.map((f) => ['path', f.path]),
+    [['path', pf[0].path, pf[0].sha256], ['path', pf[1].path.toLowerCase()]],
+    [['path', pf[0].path, 'z'.repeat(64)], ['path', pf[1].path, pf[1].sha256]],
+  ])
+    assert.equal(manifestMatches({ tags }, pf), false, JSON.stringify(tags));
+  assert.equal(manifestMatches({ tags: pf.map((f) => ['path', f.path, f.sha256]) }, pf), true);
   const md = statusMarkdown({ pin, npub: k.npub, checked: 'now', relays: r, results: [] });
   assert.match(md, /matches PIN/);
 });

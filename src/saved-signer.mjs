@@ -53,6 +53,9 @@ function start(program, args, timeoutMs) {
   return {
     write: (text) => child.stdin.write(text),
     end: () => child.stdin.end(),
+    kill: () => {
+      if (!ended) child.kill('SIGKILL');
+    },
     next: () =>
       new Promise((resolve, reject) => {
         if (lines.length > 0) return resolve(lines.shift());
@@ -104,8 +107,17 @@ export function connectSaved(alias, { program = 'nostr-signer', timeoutMs = SAVE
     },
     signEvent: async (template) => {
       session ??= start(program, ['sign', alias, '--lines'], timeoutMs);
-      session.write(`${JSON.stringify(template)}\n`);
-      return parse(await session.next(), 'event');
+      try {
+        session.write(`${JSON.stringify(template)}\n`);
+        return parse(await session.next(), 'event');
+      } catch (e) {
+        // A timed-out/desynced child may still answer the old request after we stop waiting.
+        // Poison the session: kill it and let the next signEvent start a fresh one.
+        session.kill();
+        await session.stop();
+        session = undefined;
+        throw e;
+      }
     },
     close: async () => {
       await session?.stop();

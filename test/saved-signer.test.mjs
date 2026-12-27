@@ -61,6 +61,32 @@ test('a missing program, a wrong answer and a silent one are refused', async (t)
   await assert.rejects(mute.signEvent({ kind: 1 }), /no answer/);
 });
 
+test('a timed-out signEvent poisons the session: late answer cannot become the next event', async (t) => {
+  // First answer lands after the timeout; a restarted child answers the second request at once.
+  const slow = program(`
+if (a.join(' ') === 'sign nutflix-nsite --lines') {
+  each((l) => {
+    const ev = JSON.parse(l);
+    if (ev.content === 'first') {
+      setTimeout(() => console.log(JSON.stringify({ ...ev, late: true, pid: process.pid })), 250);
+    } else {
+      console.log(JSON.stringify({ ...ev, fresh: true, pid: process.pid }));
+    }
+  });
+}
+`);
+  const s = connectSaved('nutflix-nsite', { program: slow, timeoutMs: 400 });
+  t.after(() => s.close());
+  await assert.rejects(s.signEvent({ kind: 1, content: 'first' }), /no answer/);
+  await new Promise((r) => setTimeout(r, 300)); // let the old child's late line arrive if it were still alive
+  const ev = await s.signEvent({ kind: 15128, content: 'second' });
+  assert.equal(ev.kind, 15128);
+  assert.equal(ev.content, 'second');
+  assert.equal(ev.fresh, true);
+  assert.equal(ev.late, undefined);
+  await s.close();
+});
+
 test('--signer takes a plain name', async () => {
   for (const a of ['', '-x', '--lines', 'a b', 'bunker://x', '../x']) assert.equal(isAlias(a), false);
   assert.equal(isAlias('nutflix-nsite'), true);
