@@ -86,6 +86,35 @@ test('redirects: only to a public https name, and only to the same hash', async 
   assert.match((await checkServed(server, f, loop)).why, /too many redirects/);
 });
 
+test('a 3xx that is no redirect is reported by its number, after one request', async () => {
+  const f = files[0];
+  const server = { url: 'https://blossom.example', host: 'blossom.example' };
+  for (const status of [300, 304])
+    for (const headers of [{}, { location: `https://cdn.example.org/${f.sha256}` }]) {
+      let gets = 0;
+      const answer = async () => {
+        gets++;
+        return new Response(null, { status, headers });
+      };
+      assert.deepEqual(await checkServed(server, f, answer), { ok: false, why: `GET answered ${status}` });
+      assert.equal(gets, 1, `requests after a ${status}`);
+    }
+});
+
+test('301, 302, 303, 307 and 308 are followed; without a Location they are named as that', async () => {
+  const f = files[0];
+  const server = { url: 'https://blossom.example', host: 'blossom.example' };
+  for (const status of [301, 302, 303, 307, 308]) {
+    const moved = async (url) =>
+      url.startsWith('https://blossom.example/')
+        ? new Response(null, { status, headers: { location: `https://cdn.example.org/${f.sha256}` } })
+        : new Response(f.data);
+    assert.equal((await checkServed(server, f, moved)).ok, true, `a ${status} is followed`);
+    const bare = async () => new Response(null, { status });
+    assert.match((await checkServed(server, f, bare)).why, /without a usable Location/, `a ${status} to nowhere`);
+  }
+});
+
 /** A gateway serving `files` at /<path> and index.html at /, with `opts` breaking it on purpose. */
 async function gateway(opts = {}) {
   const byPath = new Map(files.map((f) => [f.path, f]));
