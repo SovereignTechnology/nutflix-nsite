@@ -61,6 +61,21 @@ test('a missing program, a wrong answer and a silent one are refused', async (t)
   await assert.rejects(mute.signEvent({ kind: 1 }), /no answer/);
 });
 
+test('an answer that comes too late is not taken for the next event', async (t) => {
+  // It answers "slow" only together with the line after it.
+  const late = program(`
+const held = [];
+each((l) => {
+  held.push(l);
+  if (JSON.parse(l).content !== 'slow') console.log(held.splice(0).join('\\n'));
+});`);
+  const s = connectSaved('x', { program: late, timeoutMs: 2000 });
+  t.after(() => s.close());
+  const slow = () => assert.rejects(s.signEvent({ content: 'slow' }), /saved signer (gave no answer|failed)/);
+  await Promise.all([slow(), slow()]);
+  assert.equal((await s.signEvent({ content: 'next' })).content, 'next');
+});
+
 test('--signer takes a plain name', async () => {
   for (const a of ['', '-x', '--lines', 'a b', 'bunker://x', '../x']) assert.equal(isAlias(a), false);
   assert.equal(isAlias('nutflix-nsite'), true);
